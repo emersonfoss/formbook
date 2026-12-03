@@ -133,13 +133,26 @@ pub fn install(base: &Path) -> Res<()> {
         let tmp = TempDir::new("install-tl")?;
         let tarball = tmp.path().join("install-tl-unx.tar.gz");
         let url = format!("{repo}/install-tl-unx.tar.gz");
-        run(
-            Command::new("curl")
-                .args(["-fsSL", "-o"])
-                .arg(&tarball)
-                .arg(&url),
-            &format!("curl {url}"),
-        )?;
+        // Some mirrors cut long transfers short; resume (-C -) until curl reports success.
+        let mut downloaded = false;
+        for _ in 0..20 {
+            let o = capture(
+                Command::new("curl")
+                    .args(["-fsSL", "-C", "-", "-o"])
+                    .arg(&tarball)
+                    .arg(&url),
+            )?;
+            if o.status.success() {
+                downloaded = true;
+                break;
+            }
+        }
+        if !downloaded {
+            return Err(fail(
+                2,
+                format!("fb bootstrap: curl {url} failed after repeated resume attempts"),
+            ));
+        }
         let bytes = std::fs::read(&tarball).map_err(|e| fail(2, format!("fb bootstrap: {e}")))?;
         if sha512_hex(&bytes) != INSTALLER_SHA512 {
             return Err(fail(
